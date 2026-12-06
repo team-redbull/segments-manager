@@ -45,11 +45,11 @@ Before changing anything in the "change" column, update or at least warn about t
 
 | Change in segments-manager | Who breaks |
 |---|---|
-| Rename/remove a field in the segment dict (`cluster_name`, `type`, `status`, `vlan_id`, `segment`, `epg_name`, `site`) | workflows `SegmentEntry`/`SegmentAllocation` models (read-backs fail → `AllocationNotConfirmed`/`ReleaseNotConfirmed`); cluster-navigator collector; ClickCluster `data_transformer.py`; Wingman |
-| `GET /api/segments` stops returning a bare list, or renames a filter | workflows `find_cluster_allocation` / `get_inventory_segment` (they tolerate `{"items": [...]}`); ClickCluster sync |
+| Rename/remove a field in the segment dict (`cluster_name`, `type`, `status`, `vlan_id`, `segment`, `epg_name`, `site`) | workflows `SegmentEntry`/`SegmentAllocation` models (read-backs fail → `AllocationNotConfirmed`/`ReleaseNotConfirmed`); cluster-navigator collector; Wingman |
+| `GET /api/segments` stops returning a bare list, or renames a filter | workflows `find_cluster_allocation` / `get_inventory_segment` (they tolerate `{"items": [...]}`) |
 | `search` semantics (substring → exact, or new fields searched) | cluster-navigator relies on substring search + client-side exact match |
-| Allow lists for another type (beyond UPI) | ClickCluster `.strip()` crash; workflows `SegmentEntry.cluster_name: str`; every exact-equality match in workflows |
-| Add a `SegmentType` value | workflows `SegmentType` enum (otherwise read-backs of that type fail validation); ClickCluster `SEGMENT_TYPES` |
+| Allow lists for another type (beyond UPI) | workflows `SegmentEntry.cluster_name: str`; every exact-equality match in workflows |
+| Add a `SegmentType` value | workflows `SegmentType` enum (otherwise read-backs of that type fail validation) |
 | Remove/rename a type | Stored segments with the old value fail response validation until they are migrated (see the INVENTORY revert in CLAUDE.md) |
 | Allocate status codes (esp. 503 for an empty pool, 400 vs 422) | workflows `allocate_segment` error mapping |
 | Release becoming non-idempotent, or adding a required field | workflows `release_segment` (relies on 200 for already-released); the hostedclusters PostDelete hook indirectly |

@@ -1,6 +1,6 @@
 ---
 name: segments-manager
-description: Segments Manager, team-redbull's FastAPI+MongoDB service that allocates VLAN/CIDR segments (layer 3) and PowerFlex storage-array subnets (layer 2) to OpenShift clusters per site, plus everything that calls it — the Temporal segment-lifecycle workflows (initialize/allocate/release-segment, add-server-to-mce INVENTORY lookup), cluster-navigator, ClickCluster-Navigator, Wingman, and the redbull-platform deployment. Use it whenever a task touches segments, VLANs, EPGs, allocate/release, segment types (MCE, HC, INVENTORY, PXE, UPI, HUB), layer2-segments/PowerFlex arrays, SITE_NETWORKS or SEGMENTS_MANAGER_URL/_API_TOKEN — writing a client or activity in another repo, debugging a failed segment workflow or API error, an ops task on a live instance, or changing the service's code. Use it even for casual asks like "allocate a vlan for ocp4-foo" or "why did release-segment fail".
+description: Segments Manager, team-redbull's FastAPI+MongoDB service that allocates VLAN/CIDR segments (layer 3) and PowerFlex storage-array subnets (layer 2) to OpenShift clusters per site, plus everything that calls it — the Temporal segment-lifecycle workflows (initialize/allocate/release-segment, add-server-to-mce INVENTORY lookup), cluster-navigator, Wingman, and the redbull-platform deployment. Use it whenever a task touches segments, VLANs, EPGs, allocate/release, segment types (MCE, HC, INVENTORY, PXE, UPI, HUB), layer2-segments/PowerFlex arrays, SITE_NETWORKS or SEGMENTS_MANAGER_URL/_API_TOKEN — writing a client or activity in another repo, debugging a failed segment workflow or API error, an ops task on a live instance, or changing the service's code. Use it even for casual asks like "allocate a vlan for ocp4-foo" or "why did release-segment fail".
 ---
 
 # Segments Manager
@@ -91,7 +91,6 @@ So a MongoDB outage looks like a **500** to clients, not a 503. The workflows `a
   - release-segment (HC only; triggered by the hostedclusters Argo PostDelete hook) → find allocation, delete the DHCP scope in dhcp_scope_manager, `/release`, read-back.
   - add-server-to-mce / publish-infraenv-to-pxe-server / remove-server-from-mce → `GET /api/segments?type=INVENTORY`, matched on `cluster_name == <MCE name>`.
 - **cluster-navigator** collector: `GET /api/segments/search?q=<cluster>&status=Allocated`. Handles the UPI list form.
-- **ClickCluster-Navigator**: `GET /api/segments?status=Allocated` + `/api/sites`. Assumes `cluster_name` is a string, which is safe only while `SEGMENT_TYPES` excludes UPI.
 - **Wingman**: read-only lookups via `SEGMENTS_MANAGER_URL`.
 - Operators call `POST /api/segments` or bulk-import through the web UI.
 

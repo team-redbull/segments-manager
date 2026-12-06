@@ -9,7 +9,7 @@ All repos are in GitHub org `team-redbull` and are usually cloned side by side (
 
 ## Contents
 1. workflows (Temporal) — the only writer
-2. Read-only consumers: cluster-navigator, ClickCluster-Navigator, Wingman
+2. Read-only consumers: cluster-navigator, Wingman
 3. Release trigger: helm-charts-hostedclusters-setup
 4. Deployment (redbull-platform)
 5. Known gaps and drift (as of 2026-12)
@@ -88,16 +88,6 @@ Routes are in `workflow_domains/segment_lifecycle/router.py`, under `POST /workf
   - Its `_cluster_names` accepts a string or a list and does an exact, lowercase match, because search is a substring match.
   - When one name appears at two sites, it picks the site whose CIDRs contain the cluster's node or router IPs.
   - Env `SEGMENTS_MANAGER_URL` is optional (from chart value `segmentsManagerUrl`); collectors on other clusters use the external Route.
-- **ClickCluster-Navigator**
-  - `src/services/segments_manager/api_client.py` calls `GET /api/segments?status=Allocated` and `/api/sites`, syncing every 300s.
-  - Env `SEGMENTS_MANAGER_URL` and `SEGMENT_TYPES` (default `HC,MCE`). TLS verification is set by `segments_manager_insecure_tls_verify`.
-  - **In production the type list comes from the redbull-platform chart value `app.segmentTypes`** (`gitops/charts/clickcluster-navigator/values.yaml`), rendered into `config.json`; the Deployment sets no `SEGMENT_TYPES` env. ClickCluster's own `helm/` chart and `config.json` only affect dev.
-  - **`data_transformer.py` calls `cluster_name_raw.strip()`**. Adding `UPI` to the type list raises `AttributeError` on a list:
-    - the 300s loop logs it and keeps serving a stale cache, so HC/MCE stop updating too;
-    - the startup sync in `src/main.py` has no `try`, so a new pod would crash-loop;
-    - a manual sync returns 500.
-
-    Fix the code (one entry per name in the list), ship the image, and only then add `UPI` to `app.segmentTypes`.
 - **Wingman** (chart only here; source elsewhere)
   - Env `SEGMENTS_MANAGER_URL`, `SEGMENTS_MANAGER_SSL_VERIFY`, `SEGMENTS_MANAGER_TIMEOUT_SECONDS` (default 5) and `SEGMENTS_MANAGER_UI_URL`.
   - Read-only lookups.
@@ -135,9 +125,8 @@ So deleting a hosted cluster's Argo app is what frees its HC segment. Nothing ca
    - `activities/segment_lifecycle/layer2_api.py`, with tests and replay histories;
    - **no detach/release yet.**
 
-   Its docstring claims a cluster is known to Segments Manager by its day2 folder name *without* `ocp4-`, while ClickCluster keeps only `ocp4-`-prefixed names. Verify that naming against live data before relying on either. New layer 2 code should build on this branch; model it on allocate-segment (validate site → allocate → read back) and use the 409/503 split in `api.md`.
+   Its docstring claims a cluster is known to Segments Manager by its day2 folder name *without* `ocp4-`. Verify that naming against live data before relying on it. New layer 2 code should build on this branch; model it on allocate-segment (validate site → allocate → read back) and use the 409/503 split in `api.md`.
 2. workflows' `SegmentType` lacks `UPI`/`HUB`, and `SegmentEntry.cluster_name` is `str`. Both must change before workflows handles UPI.
 3. workflows maps every allocate 503 to pool exhaustion. That is correct for the real cases; only the rare raw-socket DB 503 would be misclassified.
 4. `workflows/docs/design/release-segment.md` says shared segments were removed, but UPI brought them back as lists.
-5. ClickCluster's `CLAUDE.md` and the kubevirt-stack `clickcluster-navigator/values.yaml` still mention `INVENTORY_REDFISH`/`INVENTORY_IPMI`, which have been reverted to `INVENTORY`.
-6. gitops-day1's `.gitlab-ci.yml` still references `scripts/allocate_segment.py`. That flow was retired (2026-11-11) and the script no longer exists.
+5. gitops-day1's `.gitlab-ci.yml` still references `scripts/allocate_segment.py`. That flow was retired (2026-11-11) and the script no longer exists.

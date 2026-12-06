@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: clickcluster-upi
-expected_outcome: |
-  Explains that UPI segments carry cluster_name as a list, that ClickCluster's data_transformer calls .strip() on it and would crash the whole sync, and describes the code change needed (iterate the list, one entry per cluster).
