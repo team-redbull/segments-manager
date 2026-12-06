@@ -1237,6 +1237,59 @@ td.col-l2 {
     }
 }
 
+/* ---- Fit-to-viewport layout ---------------------------------------------- */
+/* On a desktop-sized window the page is exactly one viewport tall and never
+   scrolls: the header, stats, panel head and toolbar take their natural
+   height and the table fills what is left, scrolling inside itself (its
+   sticky thead stays in view). The flex chain is body → .main → .view →
+   .panel → .table-wrap; every link grows into the space of the one above.
+   If the chrome above the table leaves it less than its min-height (many
+   site cards, a short window) nothing is clipped: the content outgrows the
+   body and the page scrolls again, as it did before. Phones and very short
+   windows keep the plain scrolling page, with the 68vh table cap above. */
+@media (min-width: 621px) and (min-height: 560px) {
+    body {
+        height: 100vh;
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+    }
+    .app-header {
+        flex: none;
+    }
+    .main {
+        flex: 1;
+        min-height: 0;
+        width: 100%;
+    }
+    .view {
+        flex: 1;
+    }
+    .view > .panel {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        /* clip, not hidden: still rounds the table's corners, but is not a
+           scroll container, so the panel keeps its content-based minimum
+           height and overflows the page rather than clipping the table. */
+        overflow: clip;
+    }
+    .panel__head,
+    .toolbar {
+        flex: none;
+    }
+    /* height: 0 is what stops the rows from growing the page: a scroll box
+       with an auto height still reports all its rows as its intrinsic
+       height, which would size the panel (and the page) to the full table.
+       At 0 it contributes only its min-height and grows into the space left. */
+    .table-wrap {
+        flex: 1 1 0;
+        height: 0;
+        min-height: 240px;
+        max-height: none;
+    }
+}
+
 /* ---- Responsive ----------------------------------------------------------- */
 @media (max-width: 900px) {
     .main {
