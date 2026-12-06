@@ -57,3 +57,6 @@ docker-compose*
 
 # Container images
 podman/
+
+# Claude Code config and the segments-manager skill: repo tooling, not runtime
+.claude/

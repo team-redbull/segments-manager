@@ -148,6 +148,7 @@ segments-manager/
 ├── Dockerfile
 ├── .env.example
 ├── run.sh                  # Podman deployment script
+├── .claude/skills/segments-manager/  # skill for working with this service from other repos (keep in sync, note 11)
 │
 ├── src/
 │   ├── run.py              # uvicorn startup
@@ -279,6 +280,7 @@ VLAN uniqueness is enforced both at the app level (`check_vlan_exists(site, vlan
 5. **Service** (`services/`) — business logic.
 6. **Routes** (`api/routes.py`) — endpoint.
 7. **Frontend** (`static/`) — UI if needed.
+8. **Skill** (`.claude/skills/segments-manager/`) — update it if the change is visible to callers or operators (see note 11 below).
 
 ---
 
@@ -294,6 +296,20 @@ VLAN uniqueness is enforced both at the app level (`check_vlan_exists(site, vlan
 8. **Site pool containment** is a core validation rule: every segment must be a subnet of its site's configured `pool` (e.g. site1 ⇒ inside `192.10.0.0/16`). A segment equal to the whole pool is permitted. The ONE documented exemption is `pool-exceptions`, an optional per-site list inside `SITE_NETWORKS` naming out-of-pool CIDRs to accept — the alternative being to widen the pool, which loosens containment for every future segment to admit one legacy network. It is **exact CIDR equality, never `subnet_of`**: listing `172.20.4.0/22` permits that `/22` and none of the `/24`s inside it. It bypasses containment ALONE — mask range, reserved ranges, broadcast, overlap and vlan/name uniqueness all still run. Because it is the only way a segment can now escape its pool, `settings._find_overlaps` rejects at startup any entry overlapping a pool or another entry; that check is what used to come free from containment.
 9. **The segment CIDR is the API identifier** — single-segment endpoints are keyed by `segment` (query param for GET/DELETE, body field for writes), never by ObjectId. `_id` stays internal (str on the way out, resolved via CIDR lookup on the way in).
 10. **Layer 2 is its own collection and resource** — never store layer 2 data in `segments` or validate it against layer 3 (see the layer 2 callout). The UI's Layer 2 view (header tab, at `/layer2` — the server returns the same page for `/` and `/layer2`, and the UI switches views with `history.pushState`) shows one standalone row per (array, cluster) — nothing merged across rows, an array with no clusters has no row, there is no Status column or status filter (every row is an allocation; the CSV button exports with `status=Allocated` to match), and the array's own /16 networks are not shown; pair lists render as fixed-width VLAN→subnet grids (sized for 3-digit VLANs and 3-digit octets) and must work for any pair count. Both tables share the per-table column tools (`createTableContext` / `bindTableTools` in `app.js`).
+11. **Keep the `segments-manager` skill in sync with the code.** `.claude/skills/segments-manager/` is how Claude learns this service when working from *other* repos (workflows, ClickCluster-Navigator, cluster-navigator, redbull-platform), where this CLAUDE.md is not loaded. Every time you change the codebase, check before you finish whether the skill is still accurate, and if it is not, update it in the same change. It needs updating when you change anything a caller or operator can observe:
+    - a route, request/response field, query filter or default;
+    - an HTTP status code or `detail` message a client branches on;
+    - a segment type, vendor profile or lifecycle state;
+    - an env var or other config, or anything about the deployment;
+    - something in the cross-repo facts the skill records (`references/consumers.md`).
+
+    Where to edit:
+    - `SKILL.md`: the overview and the endpoint and status-code tables;
+    - `references/api.md`: request/response bodies and examples;
+    - `references/consumers.md`: callers and deployment;
+    - `references/developing.md`: layering, testing and the blast-radius table.
+
+    Verify every fact you write against the code; the skill states things as fact, and a wrong one misleads every later session. A purely internal change (refactor, logging, tests, UI styling) needs no skill edit, but still check, and say in your summary that you checked.
 
 ---
 

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: layer2-pflex-activity
+expected_outcome: |
+  Activities call POST /api/layer2-segments/allocate {cluster_name, site, vendor, storage_name} and /release {storage_name, cluster_name} with the Bearer token, split 409 by detail into retryable vs permanent, treat a full-array 503 as permanent, and model segments as a list of vlan/segment pairs.
