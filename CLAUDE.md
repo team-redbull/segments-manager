@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Primary Language**: Python 3.11
 **Architecture Pattern**: Clean Architecture with service-oriented design
 **Storage Backend**: MongoDB (via Motor async driver)
-**Deployment**: Containerized (Podman/Docker), Kubernetes/OpenShift ready (Helm chart)
+**Deployment**: Containerized (Podman/Docker), Kubernetes/OpenShift via a Helm chart in `team-redbull/redbull-platform` (Argo CD)
 
 > **Decentralized, per-site model.** There is **no VRF** and **no centralized IPAM**. VLAN IDs and EPG names are unique **per site**. The database enforces this with a unique compound index `{site, vlan_id}`.
 
@@ -96,7 +96,14 @@ The project uses **Podman**, not Docker (all scripts use `podman`).
 
 ### Helm / Kubernetes
 
-Chart in `deploy/helm/`. Set `mongodb.url` (stored in a generated Secret) or point at an existing secret via `mongodb.existingSecret`/`mongodb.existingSecretKey`. Non-sensitive config (`SITE_NETWORKS`, `MONGODB_DB_NAME`, server/log settings, `config.workflowsApiUrl`) is in a ConfigMap.
+**The chart is not in this repo.** It lives in `team-redbull/redbull-platform` at `gitops/charts/segments-manager/`, and Argo CD renders it from there; release name and namespace are both `segments-manager`, so the in-cluster URL is `http://segments-manager.segments-manager.svc.cluster.local:8000`. CI (`.github/workflows/build.yml`) builds `ghcr.io/team-redbull/segments-manager` on every push, and on `main` bumps `image.tag` in that chart's `values.yaml` and tags `segments-manager/vX.Y.Z` in redbull-platform. A change here that needs new config therefore needs a matching redbull-platform change.
+
+- **ConfigMap**: `SITE_NETWORKS` (from `siteNetworks`; the render fails if it is empty, and the chart's own `values.yaml` leaves it empty on purpose, so each environment's Argo CD values must set it), `SERVER_PORT`, `MONGODB_DB_NAME`, `MONGODB_LAYER3_COLLECTION` and `MONGODB_LAYER2_COLLECTION` (from `mongodb.layer3Collection` / `mongodb.layer2Collection`, both required; the old `mongodb.collection` key fails the render). `APP_VERSION` is set from the image tag.
+- **MongoDB URL**: `mongodb.url`, stored in a chart-generated Secret, or an existing one via `mongodb.existingSecret` / `mongodb.existingSecretKey`.
+- **API token**: required, never generated. `auth.existingSecret` / `auth.existingSecretKey` (default `api-token`) name a Secret created out-of-band (`segments-manager-api-token`).
+- **Not exposed**: `LAYER2_CLUSTER_OFFSETS` and `LAYER2_EXCLUDED_SEGMENTS` have no chart value yet, so deployments run on the service defaults. There is no `WORKFLOWS_API_URL` / `config.workflowsApiUrl` any more: the service makes no outbound calls.
+
+`deploy/scripts/` holds only the Podman air-gap build/load scripts.
 
 ---
 
@@ -135,7 +142,7 @@ Chart in `deploy/helm/`. Set `mongodb.url` (stored in a generated Secret) or poi
 ## Directory Structure
 
 ```
-segments_2/
+segments-manager/
 ├── main.py                 # Entry point (delegates to src/run.py)
 ├── requirements.txt        # fastapi, uvicorn, pydantic, motor, pymongo, pandas, openpyxl, python-multipart
 ├── Dockerfile
@@ -147,6 +154,7 @@ segments_2/
 │   ├── app.py              # FastAPI app, lifespan (init/close storage), middleware, static
 │   │
 │   ├── api/routes.py       # All REST endpoints
+│   ├── auth/auth.py        # verify_api_token / is_authenticated (used by the middleware in app.py)
 │   ├── config/
 │   │   ├── settings.py     # Env vars, site-prefix parsing & validation, logging
 │   │   └── constants.py    # Cache TTLs, VLAN/subnet/field constraints, thresholds
@@ -178,8 +186,8 @@ segments_2/
 │
 ├── static/                 # Web UI (html/css/js)
 ├── tests/                  # pytest integration tests
-├── deploy/helm/            # Helm chart
-└── deploy/scripts/         # Podman air-gap build/load scripts
+├── scripts/                # one-off data scripts (audit_site_pools.py, migrate_drop_shared_clusters.py)
+└── deploy/scripts/         # Podman air-gap build/load scripts (the Helm chart is in redbull-platform)
 ```
 
 ---
@@ -211,7 +219,7 @@ Collection: **`segments`**
 
 > **`UPI` is the one segment type several clusters may share, and its `cluster_name` is a list.** Shared segments were retired for every type (a comma-separated `cluster_name` string) and brought back for UPI alone, as a real JSON list — `["ocp4-upi-a", "ocp4-upi-b"]`; every other type's `cluster_name` stays a single string, and a list for them is a 422. The UPI segments are entered by hand: `PUT /api/segments/clusters` `{segment, type: "UPI", cluster_name: [...]}` **replaces** the list (to add a cluster, send the current list plus the new one; an empty list releases). `POST /api/segments/release` `{segment, cluster_name}` removes one cluster (`$pull`), and releases the segment when the list empties; without `cluster_name` it frees every cluster. `POST /api/segments/allocate` with type UPI still takes a fresh segment and stores `[cluster_name]` — it never joins an existing one. The cluster filter (`_segment_matches`, allocation idempotency, search) is a membership test, via `segment_clusters()`. `init_storage()` wraps a legacy string-form UPI `cluster_name` in a list; it selects with `$expr`/`$type`, because a query `{"$type": "string"}` also matches an array OF strings and would re-wrap every list on every startup. Consumers reading `cluster_name` must accept a list for UPI (cluster-navigator compares it to its own name).
 
-> **There is ONE `INVENTORY` type, and a cluster's inventory network is identified by its cluster name.** It was briefly split into `INVENTORY_REDFISH` and `INVENTORY_IPMI`, on the reasoning that Ironic reaches a Redfish BMC on one network and a UCS-managed blade over IPMI on another, so an MCE would hold up to two inventory allocations. Reverted: the team keeps ONE inventory scope per cluster rather than two per MCE to allocate, track and keep in step. Consumers — `install-server` in the workflows monorepo is the only one — look the segment up by `(cluster_name, type=INVENTORY)`, which the allocation idempotency already makes unique per cluster and site. Any allocation still carrying a split value must be re-typed to `INVENTORY`: the `Literal` rejects the old values, so a stored `"INVENTORY_REDFISH"` fails response validation rather than being quietly served.
+> **There is ONE `INVENTORY` type, and a cluster's inventory network is identified by its cluster name.** It was briefly split into `INVENTORY_REDFISH` and `INVENTORY_IPMI`, on the reasoning that Ironic reaches a Redfish BMC on one network and a UCS-managed blade over IPMI on another, so an MCE would hold up to two inventory allocations. Reverted: the team keeps ONE inventory scope per cluster rather than two per MCE to allocate, track and keep in step. Consumers — the server-lifecycle workflows in the workflows monorepo (`add-server-to-mce`, `publish-infraenv-to-pxe-server`, `remove-server-from-mce`; `install-server` was their predecessor) — look the segment up by `(cluster_name, type=INVENTORY)`, which the allocation idempotency already makes unique per cluster and site. Any allocation still carrying a split value must be re-typed to `INVENTORY`: the `Literal` rejects the old values, so a stored `"INVENTORY_REDFISH"` fails response validation rather than being quietly served.
 
 > **A new segment is born `Available`.** The lifecycle is two-way and has exactly two states: `Available → Allocated → Available`. `allocate_segment()` only considers segments with `status: "Available"`. (There used to be a third, `Locked`, which every new segment started in until the orchestrator's firewall workflow opened its rules and called `POST /api/segments/unlock`. Every firewall is open now, so that status, that endpoint, the two `segment-connectivity-*` endpoints and the `segment_connectivity_*` fields are all gone. Do not reintroduce a status that blocks allocation without a mechanism that clears it.)
 
